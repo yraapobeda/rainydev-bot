@@ -24,13 +24,15 @@ class Admin(StatesGroup):
     new_service = State()
     service_price = State()
     service_file = State()
+    service_rub = State()
     emoji = State()
     broadcast = State()
 
 
 def panel():
     return kb(btn("Заказы", "a:orders", "orders"), btn("Услуги", "a:services", "catalog"),
-              btn("Кастом эмодзи", "a:emoji", "logo"), btn("Рассылка", "a:broadcast", "send"))
+              btn("Кастом эмодзи", "a:emoji", "logo"), btn("Рассылка", "a:broadcast", "send"),
+              btn("Продажи сайта", "a:web", "stats"))
 
 
 def panel_text() -> str:
@@ -209,7 +211,8 @@ async def service_admin(call: CallbackQuery):
     sid = service["id"]
     kind = "готовый файл, выдаётся сразу" if service["file_id"] else "на заказ"
     rows = [btn("Скрыть" if service["active"] else "Показать", f"a:toggle:{sid}", "edit"),
-            btn("Цена", f"a:sprice:{sid}", "star"), btn("Прикрепить файл", f"a:sfile:{sid}", "file")]
+            btn("Цена", f"a:sprice:{sid}", "star"), btn("Прикрепить файл", f"a:sfile:{sid}", "file"),
+            btn(f"Цена ₽ на сайте: {service.get('price_rub') or 'нет'}", f"a:rub:{sid}", "edit")]
     if service["file_id"]:
         rows.append(btn("Убрать файл", f"a:nofile:{sid}", "no"))
     rows += [btn("Удалить", f"a:del:{sid}", "no"), btn("Назад", "a:services", "back")]
@@ -277,8 +280,37 @@ async def got_service_file(message: Message, state: FSMContext):
     await state.clear()
     if service:
         service["file_id"] = message.document.file_id
+        service["file_name"] = message.document.file_name
+        service["file_size"] = message.document.file_size or 0
         db.save()
         await message.answer(f"{e('ok')} Прикрепил.", reply_markup=panel())
+
+
+@router.callback_query(F.data.startswith("a:rub:"))
+async def service_rub(call: CallbackQuery, state: FSMContext):
+    await ask(call, state, Admin.service_rub, "Цена в рублях для сайта (0, чтобы убрать):")
+
+
+@router.message(Admin.service_rub, F.text.regexp(r"^\d{1,6}$"))
+async def got_service_rub(message: Message, state: FSMContext):
+    service = db.service((await state.get_data())["target"])
+    await state.clear()
+    if service:
+        service["price_rub"] = int(message.text) or None
+        db.save()
+        big = service.get("file_size", 0) > 20 * 1024 * 1024
+        note = f"\nФайл больше 20 МБ: положи копию в data/files/{service['id']}/, иначе кнопки ₽ не будет." if big else ""
+        await message.answer(f"{e('ok')} Сохранил.{note}", reply_markup=panel())
+
+
+@router.callback_query(F.data == "a:web")
+async def web_sales(call: CallbackQuery):
+    orders = [o for o in db.data.get("web_orders", {}).values() if o["status"] == "paid"]
+    lines = [f"№{o['number']} {escape(o['title'])}: {o['amount']} ₽" for o in orders[-20:]]
+    total = sum(o["amount"] for o in orders)
+    await call.message.edit_text("\n".join([f"Продажи с сайта: {len(orders)} на {total} ₽", *lines]),
+                                 reply_markup=kb(btn("Назад", "a:panel", "back")))
+    await call.answer()
 
 
 # --- кастом эмодзи ---
