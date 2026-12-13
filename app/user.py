@@ -1,7 +1,7 @@
 from html import escape
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
@@ -37,21 +37,6 @@ async def send_invoice(bot: Bot, order: dict) -> None:
         description=f"Заказ №{order['id']}", payload=str(order["id"]),
         currency="XTR", provider_token="",
         prices=[LabeledPrice(label=order["title"][:32], amount=order["price"])])
-
-
-@router.message(CommandStart(deep_link=True, magic=F.args.regexp(r"^buy_\d+$")))
-async def start_from_site(message: Message, command: CommandObject, state: FSMContext):
-    """Переход с сайта: сразу показываем нужную услугу."""
-    await state.clear()
-    db.add_user(message.from_user.id)
-    service = db.service(int(command.args[4:]))
-    if not service or not service["active"]:
-        return await message.answer("Этой услуги уже нет.", reply_markup=menu())
-    price = f"{'' if service['file_id'] else 'от '}{service['price']} {e('star')}"
-    await message.answer(
-        f"<b>{escape(service['title'])}</b>\n{escape(service['desc'])}\n\nЦена: {price}",
-        reply_markup=kb(btn("Купить" if service["file_id"] else "Заказать", f"buy:{service['id']}", "ok"),
-                        btn("Все услуги", "catalog", "catalog")))
 
 
 @router.message(CommandStart())
